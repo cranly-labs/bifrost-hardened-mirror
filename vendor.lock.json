@@ -4,15 +4,15 @@
     "generator": "scripts/sync_upstream.py",
     "revision": 1
   },
-  "synced_at": "2026-12-03T19:33:29Z",
+  "synced_at": "2026-12-09T11:32:43Z",
   "upstream": {
-    "commit": "310ffd6e4a27231083399c5f206b5ef8265f95e4",
-    "git_tree": "91be9a9fa96c18d2dd32aed6164434d0836c8f2b",
-    "release_url": "https://github.com/maximhq/bifrost/releases/tag/transports%2Fv2.8.0",
+    "commit": "0b3f2a6bef7a6fe52f31fd7a7bde524d96a9492e",
+    "git_tree": "3e3da308f44ba496828cda33cd59d9dfa2b4656a",
+    "release_url": "https://github.com/maximhq/bifrost/releases/tag/transports%2Fv2.9.0",
     "repository": "https://github.com/maximhq/bifrost",
-    "source_url": "https://github.com/maximhq/bifrost/tree/transports/v2.8.0",
-    "tag": "transports/v2.8.0",
-    "version": "2.8.0"
+    "source_url": "https://github.com/maximhq/bifrost/tree/transports/v2.9.0",
+    "tag": "transports/v2.9.0",
+    "version": "2.9.0"
   },
   "vendor": {
     "directory": "upstream",
@@ -34,7 +34,7 @@
       "scripts/terraform/sagemaker/.gitignore",
       "tests/cmd/mcpconsole/.gitignore"
     ],
-    "file_count": 6230,
-    "tree_sha256": "b517d02df5edfcb31c3a3f09e33ef2d76c142f52cd1f3bb976b83c6b1a75e8b7"
+    "file_count": 6294,
+    "tree_sha256": "d4a0bcba5f361c15226aaaa5f99fab5e794075afe7008eb2c1c06e4914587795"
   }
 }

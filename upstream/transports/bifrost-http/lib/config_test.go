@@ -4305,6 +4305,32 @@ func TestLoadMCPConfig_OmittedAuthTypeLoadsAsHeaders(t *testing.T) {
 	assert.Equal(t, schemas.MCPAuthTypeHeaders, store.mcpConfigsCreated[0].AuthType, "the store")
 }
 
+// TestLoadMCPConfig_NormalizesDescription pins that config.json gets the create API's answer on
+// description: surrounding whitespace is trimmed, and a client whose description breaks the rule
+// (here, spanning several lines) is skipped and not stored, while the client beside it loads.
+func TestLoadMCPConfig_NormalizesDescription(t *testing.T) {
+	initTestLogger()
+	store := NewMockConfigStore()
+	store.mcpConfig = &schemas.MCPConfig{}
+	cfg := &Config{ConfigStore: store, ClientConfig: &configstore.ClientConfig{}}
+	client := func(name, description string) *schemas.MCPClientConfig {
+		return &schemas.MCPClientConfig{Name: name, Description: description, ConnectionType: schemas.MCPConnectionTypeHTTP, ConnectionString: schemas.NewSecretVar("http://127.0.0.1:9/mcp"), AuthType: schemas.MCPAuthTypeNone}
+	}
+	configData := &ConfigData{MCP: &schemas.MCPConfig{ClientConfigs: []*schemas.MCPClientConfig{
+		client("multi_line", "Dashboards\nalerts"),
+		client("grafana", "  Dashboards and alerts  "),
+	}}}
+
+	loadMCPConfig(context.Background(), cfg, configData)
+
+	require.NotNil(t, cfg.MCPConfig)
+	require.Len(t, cfg.MCPConfig.ClientConfigs, 1, "the runtime")
+	assert.Equal(t, "grafana", cfg.MCPConfig.ClientConfigs[0].Name, "the runtime")
+	assert.Equal(t, "Dashboards and alerts", cfg.MCPConfig.ClientConfigs[0].Description, "the runtime keeps the trimmed description")
+	require.Len(t, store.mcpConfigsCreated, 1)
+	assert.Equal(t, "Dashboards and alerts", store.mcpConfigsCreated[0].Description, "the store keeps the trimmed description")
+}
+
 // TestSourceOfTruthConfigJSON_RefusedAuthTypeKeepsStoredClient: a stored client whose
 // config.json declaration is now refused for its auth_type is kept with its stored
 // configuration, the way an unparsable OpenAPI declaration keeps it, instead of being
@@ -27798,6 +27824,30 @@ func TestUpdateMCPClient_RequirePublicTargetOnlyTightens(t *testing.T) {
 	assert.True(t, cfg.MCPConfig.ClientConfigs[0].RequirePublicTarget)
 }
 
+// TestUpdateMCPClient_KeepsTheDescription: an update carries the description into the management
+// copy and the runtime, and a later update of another field that sends the same description (as
+// the handler does when the request omits it) keeps it in both.
+func TestUpdateMCPClient_KeepsTheDescription(t *testing.T) {
+	cfg, stored := newOpenAPIUpdateTestConfig(t, false)
+	runtimeDescription := func() string {
+		clients, err := cfg.client.GetMCPClients()
+		require.NoError(t, err)
+		require.Len(t, clients, 1)
+		return clients[0].Config.Description
+	}
+
+	update := *stored
+	update.Description = "Pets: list, adopt and return"
+	require.NoError(t, cfg.UpdateMCPClient(context.Background(), stored.ID, &update))
+	assert.Equal(t, "Pets: list, adopt and return", cfg.MCPConfig.ClientConfigs[0].Description, "the management copy")
+	assert.Equal(t, "Pets: list, adopt and return", runtimeDescription(), "the runtime")
+
+	update.ToolsToExecute = schemas.WhiteList{"listPets"}
+	require.NoError(t, cfg.UpdateMCPClient(context.Background(), stored.ID, &update))
+	assert.Equal(t, "Pets: list, adopt and return", cfg.MCPConfig.ClientConfigs[0].Description, "the management copy keeps it")
+	assert.Equal(t, "Pets: list, adopt and return", runtimeDescription(), "the runtime keeps it")
+}
+
 // TestRemoveMCPClient_DropsItsCatalogPricing: the pricing catalog is keyed by
 // client name, so a deleted client's prices must leave it with the client.
 // Left behind, they priced the next client registered under the same name.
@@ -28687,6 +28737,57 @@ func BenchmarkSafeguardNativeScoreEligibility(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				cfg.SupportsClassifierScore(tc.provider, tc.model)
+			}
+		})
+	}
+}
+
+// TestGetMCPHeaderCombinedAllowlist_KeepsNamedHeadersBesideWildcard checks that the combined
+// allowlist holds every header an MCP client names even when another client allows every header,
+// with "*" once.
+func TestGetMCPHeaderCombinedAllowlist_KeepsNamedHeadersBesideWildcard(t *testing.T) {
+	cfg := &Config{MCPConfig: &schemas.MCPConfig{ClientConfigs: []*schemas.MCPClientConfig{
+		{AllowedExtraHeaders: schemas.WhiteList{"*"}},
+		nil,
+		{AllowedExtraHeaders: schemas.WhiteList{"x-agent-token"}},
+		{AllowedExtraHeaders: schemas.WhiteList{"*"}},
+		{},
+	}}}
+	if got, want := cfg.GetMCPHeaderCombinedAllowlist(), (schemas.WhiteList{"x-agent-token", "*"}); !slices.Equal(got, want) {
+		t.Errorf("combined allowlist = %v, want %v", got, want)
+	}
+	if got := (&Config{}).GetMCPHeaderCombinedAllowlist(); len(got) != 0 {
+		t.Errorf("combined allowlist with no MCP clients = %v, want empty", got)
+	}
+}
+
+// BenchmarkGetMCPHeaderCombinedAllowlist measures the per-request build of the combined allowlist
+// with no MCP clients, clients naming headers, one client allowing every header, and a client
+// allowing every header ahead of clients naming headers.
+func BenchmarkGetMCPHeaderCombinedAllowlist(b *testing.B) {
+	named := func(n int) []*schemas.MCPClientConfig {
+		clients := make([]*schemas.MCPClientConfig, n)
+		for i := range clients {
+			clients[i] = &schemas.MCPClientConfig{AllowedExtraHeaders: schemas.WhiteList{fmt.Sprintf("x-tenant-%d", i), fmt.Sprintf("x-token-%d", i)}}
+		}
+		return clients
+	}
+	wildcard := &schemas.MCPClientConfig{AllowedExtraHeaders: schemas.WhiteList{"*"}}
+	cases := []struct {
+		name    string
+		clients []*schemas.MCPClientConfig
+	}{
+		{"none", nil},
+		{"named", named(10)},
+		{"wildcard", []*schemas.MCPClientConfig{wildcard}},
+		{"wildcard-then-named", append([]*schemas.MCPClientConfig{wildcard}, named(10)...)},
+	}
+	for _, tc := range cases {
+		b.Run(tc.name, func(b *testing.B) {
+			cfg := &Config{MCPConfig: &schemas.MCPConfig{ClientConfigs: tc.clients}}
+			b.ReportAllocs()
+			for b.Loop() {
+				_ = cfg.GetMCPHeaderCombinedAllowlist()
 			}
 		})
 	}

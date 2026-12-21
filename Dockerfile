@@ -9,7 +9,7 @@
 # ---------------------------------------------------------------------------
 # Source preparation: apply optional distribution patches once.
 # ---------------------------------------------------------------------------
-FROM --platform=$BUILDPLATFORM alpine:3.23.5@sha256:fd791d74b68913cbb027c6546007b3f0d3bc45125f797758156952bc2d6daf40 AS source
+FROM --platform=$BUILDPLATFORM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS source
 
 RUN apk add --no-cache patch
 WORKDIR /src
@@ -97,7 +97,7 @@ RUN test -x /out/main
 # ---------------------------------------------------------------------------
 # Runtime
 # ---------------------------------------------------------------------------
-FROM alpine:3.23.5@sha256:fd791d74b68913cbb027c6546007b3f0d3bc45125f797758156952bc2d6daf40 AS runtime
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS runtime
 
 ARG BIFROST_VERSION=dev
 ARG BIFROST_REVISION=unknown
